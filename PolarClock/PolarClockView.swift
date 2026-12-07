@@ -5,32 +5,51 @@ import AppKit
 @objc(PolarClockView)
 class PolarClockScreenSaverView: ScreenSaverView {
     private var hostingView: NSHostingView<PolarClockContentView>?
+    private var willStopObserver: NSObjectProtocol?
 
     override init?(frame: NSRect, isPreview: Bool) {
         super.init(frame: frame, isPreview: isPreview)
 
-        let contentView = PolarClockContentView(isPreview: isPreview)
-        hostingView = NSHostingView(rootView: contentView)
-        hostingView?.frame = bounds
-        hostingView?.autoresizingMask = [.width, .height]
-
-        if let hostingView = hostingView {
-            addSubview(hostingView)
-        }
-
         animationTimeInterval = isPreview ? 1.0 / 30.0 : 1.0 / 60.0
+
+        // legacyScreenSaver does not always call stopAnimation() or release this view
+        // when the saver is dismissed, so also stop on the system's will-stop notification.
+        willStopObserver = DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("com.apple.screensaver.willstop"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.stopAnimation()
+        }
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
     }
 
-    override func startAnimation() {
-        super.startAnimation()
+    deinit {
+        if let willStopObserver {
+            DistributedNotificationCenter.default().removeObserver(willStopObserver)
+        }
     }
 
+    override func startAnimation() {
+        super.startAnimation()
+
+        guard hostingView == nil else { return }
+        let hostingView = NSHostingView(rootView: PolarClockContentView(isPreview: isPreview))
+        hostingView.frame = bounds
+        hostingView.autoresizingMask = [.width, .height]
+        addSubview(hostingView)
+        self.hostingView = hostingView
+    }
+
+    /// The SwiftUI timeline redraws every frame for as long as it is in the view hierarchy.
     override func stopAnimation() {
         super.stopAnimation()
+
+        hostingView?.removeFromSuperview()
+        hostingView = nil
     }
 
     override func animateOneFrame() {
