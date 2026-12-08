@@ -4,8 +4,14 @@ import AppKit
 
 @objc(PolarClockView)
 class PolarClockScreenSaverView: ScreenSaverView {
+    private static let systemSettingsBundleID = "com.apple.systempreferences"
+
     private var hostingView: NSHostingView<PolarClockContentView>?
-    private var willStopObserver: NSObjectProtocol?
+    private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
+
+    private static var isSystemSettingsRunning: Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: systemSettingsBundleID).isEmpty
+    }
 
     override init?(frame: NSRect, isPreview: Bool) {
         super.init(frame: frame, isPreview: isPreview)
@@ -14,12 +20,18 @@ class PolarClockScreenSaverView: ScreenSaverView {
 
         // legacyScreenSaver does not always call stopAnimation() or release this view
         // when the saver is dismissed, so also stop on the system's will-stop notification.
-        willStopObserver = DistributedNotificationCenter.default().addObserver(
-            forName: NSNotification.Name("com.apple.screensaver.willstop"),
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            self?.stopAnimation()
+        // Previews ignore it: it is posted when any saver stops, and nothing restarts the preview.
+        guard !isPreview else { return }
+
+        observe(DistributedNotificationCenter.default(), NSNotification.Name("com.apple.screensaver.willstop")) { [weak self] _ in
+            self?.handleWillStop()
+        }
+
+        // The System Settings preview gets no call when System Settings quits.
+        observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didTerminateApplicationNotification) { [weak self] notification in
+            let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard app?.bundleIdentifier == Self.systemSettingsBundleID else { return }
+            self?.stopRendering()
         }
     }
 
@@ -28,14 +40,39 @@ class PolarClockScreenSaverView: ScreenSaverView {
     }
 
     deinit {
-        if let willStopObserver {
-            DistributedNotificationCenter.default().removeObserver(willStopObserver)
+        for observer in observers {
+            observer.center.removeObserver(observer.token)
         }
+    }
+
+    private func observe(_ center: NotificationCenter, _ name: NSNotification.Name, using block: @escaping (Notification) -> Void) {
+        let token = center.addObserver(forName: name, object: nil, queue: .main, using: block)
+        observers.append((center, token))
     }
 
     override func startAnimation() {
         super.startAnimation()
+        startRendering()
+    }
 
+    override func stopAnimation() {
+        super.stopAnimation()
+        stopRendering()
+    }
+
+    /// When the full-screen preview in System Settings closes, the host stops the small
+    /// preview there too and never starts it again. That view is still in its window, so
+    /// resume it while System Settings is open.
+    private func handleWillStop() {
+        stopRendering()
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, self.window != nil, Self.isSystemSettingsRunning else { return }
+            self.startRendering()
+        }
+    }
+
+    private func startRendering() {
         guard hostingView == nil else { return }
         let hostingView = NSHostingView(rootView: PolarClockContentView(isPreview: isPreview))
         hostingView.frame = bounds
@@ -45,9 +82,7 @@ class PolarClockScreenSaverView: ScreenSaverView {
     }
 
     /// The SwiftUI timeline redraws every frame for as long as it is in the view hierarchy.
-    override func stopAnimation() {
-        super.stopAnimation()
-
+    private func stopRendering() {
         hostingView?.removeFromSuperview()
         hostingView = nil
     }
