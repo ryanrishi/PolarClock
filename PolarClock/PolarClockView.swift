@@ -16,8 +16,6 @@ class PolarClockScreenSaverView: ScreenSaverView {
     override init?(frame: NSRect, isPreview: Bool) {
         super.init(frame: frame, isPreview: isPreview)
 
-        animationTimeInterval = isPreview ? 1.0 / 30.0 : 1.0 / 60.0
-
         // legacyScreenSaver does not always call stopAnimation() or release this view
         // when the saver is dismissed, so also stop on the system's will-stop notification.
         // Previews ignore it: it is posted when any saver stops, and nothing restarts the preview.
