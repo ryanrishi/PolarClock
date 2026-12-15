@@ -48,6 +48,7 @@ jobs:
             exit 1
           fi
           brew tap ryanrishi/tap
+          brew trust --tap ryanrishi/tap
           brew bump-cask-pr ryanrishi/tap/polarclock \
             --version="${GITHUB_REF_NAME#v}" \
             --sha256="$(shasum -a 256 PolarClock.saver.zip | cut -d ' ' -f 1)" \
